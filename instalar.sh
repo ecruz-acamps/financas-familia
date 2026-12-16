@@ -6,7 +6,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/ecruz-acamps/financas-familia.git"
 PASTA_PADRAO="$HOME/financas-familia"
-PORTA="${PORTA:-8080}"  # outra porta: PORTA=9000 ./instalar.sh (na 1ª instalação)
+PORTA_CMD="${PORTA:-}"; PORTA="${PORTA:-8080}"  # outra porta: PORTA=9000 ./instalar.sh (na 1ª instalação)
 
 ok()   { printf '\033[32m✔ %s\033[0m\n' "$*"; }
 info() { printf '\033[36m→ %s\033[0m\n' "$*"; }
@@ -63,7 +63,17 @@ if [ ! -f .env ] || ! grep -q '^SENHA_FAMILIA=.\{6,\}' .env; then
 else
   ok "Senha já configurada (para trocar, apague o arquivo .env e rode de novo)"
 fi
-if grep -q '^PORTA=' .env; then PORTA=$(grep '^PORTA=' .env | cut -d= -f2); else echo "PORTA=$PORTA" >> .env; fi
+# porta: a do .env, a menos que PORTA tenha sido passada no comando
+if [ -z "${PORTA_CMD:-}" ] && grep -q '^PORTA=' .env; then PORTA=$(grep '^PORTA=' .env | cut -d= -f2); fi
+porta_ocupada() {
+  $DOCKER compose ps -q 2>/dev/null | grep -q . && $DOCKER compose port financas 8080 2>/dev/null | grep -q ":$1\$" && return 1
+  if command -v ss >/dev/null 2>&1; then ss -ltn "sport = :$1" 2>/dev/null | grep -q LISTEN; else (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; fi
+}
+while porta_ocupada "$PORTA"; do
+  r=$(pergunta "A porta $PORTA já está em uso por outro programa. Qual porta usar? ")
+  case "$r" in ''|*[!0-9]*) echo "Digite só o número da porta (ex.: 4013).";; *) PORTA="$r";; esac
+done
+sed -i '/^PORTA=/d' .env; echo "PORTA=$PORTA" >> .env
 
 # 5. Sobe o app
 info "Montando e iniciando o app…"
