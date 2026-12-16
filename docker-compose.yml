@@ -3,7 +3,7 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${PORTA:-8080}:8080"
     environment:
       SENHA_FAMILIA: ${SENHA_FAMILIA:?crie o arquivo .env com SENHA_FAMILIA=suasenha}
     volumes:

@@ -11,16 +11,15 @@ Roda em qualquer computador que fique ligado: PC, notebook velho, NAS (Synology,
 - **Metas:** metas de economia com quanto falta e quanto guardar por mês.
 - **Ajustes e backup:** cartões, orçamento por categoria, lembretes (arquivo para o calendário do celular e avisos no aparelho) e backup.
 
-## 1. Subir o app (com Docker)
+## 1. Instalar (Linux, com um comando)
 
-1. Instale o Docker (Docker Desktop no Windows/Mac; no Linux, `curl -fsSL https://get.docker.com | sh`).
-2. Baixe o app na máquina: `git clone https://github.com/ecruz-acamps/financas-familia.git && cd financas-familia` (o repositório é privado: o git vai pedir seu usuário do GitHub e um token de acesso como senha).
-3. Na pasta, crie um arquivo `.env` com a senha da família (mínimo 6 caracteres): `echo SENHA_FAMILIA=suasenha > .env`. Esse arquivo fica só na máquina e não vai para o GitHub.
-4. Na pasta, rode:
-   ```
-   docker compose up -d --build
-   ```
-5. Abra `http://IP-DA-MAQUINA:8080` no navegador e entre com a senha.
+No servidor, rode:
+```
+curl -fsSL https://raw.githubusercontent.com/ecruz-acamps/financas-familia/main/instalar.sh | bash
+```
+Ou, se preferir baixar antes: `git clone https://github.com/ecruz-acamps/financas-familia.git && cd financas-familia && ./instalar.sh`.
+
+O script baixa o app para `~/financas-familia`, instala o Docker se faltar (pergunta antes), pede a senha da família (fica só no arquivo `.env` do servidor, nunca vai para o GitHub), sobe o app e mostra o endereço. Se o Tailscale estiver instalado, ele oferece ativar o HTTPS para o celular. Para usar outra porta na primeira instalação: `PORTA=9000 ./instalar.sh`.
 
 Sem Docker: instale o Node.js 18 ou mais novo e rode `SENHA_FAMILIA=suasenha node server.js` (no Windows PowerShell: `$env:SENHA_FAMILIA="suasenha"; node server.js`).
 
@@ -48,4 +47,4 @@ Alternativa: se você já tem um domínio, use o Caddy na frente (`caddy reverse
 
 ## Atualizar
 
-Na pasta do app, rode `git pull` e depois `docker compose up -d --build`. Os dados ficam no volume e não se perdem.
+Rode de novo `~/financas-familia/instalar.sh`. Ele baixa a versão nova e reinicia o app. Os dados ficam no volume do Docker e não se perdem.
