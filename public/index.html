@@ -126,6 +126,10 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
 .sec>h2{flex-wrap:wrap}
 .fhint{font-size:14px;margin:-6px 0 12px;color:var(--mute)}
 .mute{color:var(--mute);font-size:13px}
+.fab[hidden]{display:none}.imp .row{grid-template-columns:minmax(0,1fr) auto;align-items:start}.imp .row.off .d,.imp .row.off .v{opacity:.5}
+.imp .ctl{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}.imp select{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px 10px;min-height:44px;font-size:16px;flex:1 1 150px;max-width:300px}
+.imp .d{white-space:normal;overflow-wrap:anywhere}.imp s{color:var(--mute)}.imp details>summary{padding:14px 16px;cursor:pointer;font-weight:600;min-height:48px}
+.barra{position:sticky;bottom:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:flex-end;z-index:6}.barra .sp{flex:1 1 180px}
 .sair{position:absolute;right:max(4vw,16px);top:calc(4px + env(safe-area-inset-top));font-size:12px;color:#aab4bd;background:none;border:0;min-height:32px;text-decoration:underline}
 </style>
 </head>
@@ -181,6 +185,8 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
   <div class="acts"><button class="btn dan" id="fdel" type="button">Excluir</button><span class="sp"></span><button class="btn" id="fcan" type="button">Cancelar</button><button class="btn pri" id="fsave" type="button">Salvar</button></div>
 </div></div>
 
+<input type="file" id="fatarq" accept=".pdf,.csv,.ofx,.txt,application/pdf,text/csv" hidden>
+<script src="fatura.js"></script>
 <script>
 {
 const CATS={d:["Mercado","Moradia","Contas da casa","Transporte","Saúde","Educação","Lazer","Restaurantes","Compras","Assinaturas","Filhos","Pets","Impostos","Outros"],r:["Salário","Renda extra","Reembolso","Investimentos","Outros"],t:["Transferência"]};
@@ -221,18 +227,22 @@ function fila(){try{return JSON.parse(localStorage.getItem("fin-fila")||"[]")}ca
 function setFila(f){try{localStorage.setItem("fin-fila",JSON.stringify(f))}catch(e){}}
 async function api(method,path,body){const r=await fetch("api/"+path,{method,headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
   if(r.status===401){$("login").classList.add("open");throw{code:"login"}}if(!r.ok)throw{code:"http "+r.status};return r.status===204?null:r.json()}
-async function enviar(){let f=fila();while(f.length){const op=f[0];try{if(op.del)await api("DELETE","itens/"+op.col+"/"+encodeURIComponent(op.id));else await api("PUT","itens/"+op.col+"/"+encodeURIComponent(op.id),op.obj)}
+/* um envio por vez: dois ao mesmo tempo tirariam da fila mudanças ainda não enviadas */
+let enviando=null;function enviar(){return enviando||(enviando=enviarFila().then(r=>{enviando=null;return r&&fila().length?enviar():r},e=>{enviando=null;throw e}))}
+async function enviarFila(){let f=fila();while(f.length){const op=f[0];try{if(op.del)await api("DELETE","itens/"+op.col+"/"+encodeURIComponent(op.id));else await api("PUT","itens/"+op.col+"/"+encodeURIComponent(op.id),op.obj)}
   catch(e){$("banner").innerHTML='<div class="note">Sem conexão com o servidor. As mudanças ficam guardadas neste aparelho e são enviadas quando ele voltar.</div>';return false}
   f=fila();f.shift();setFila(f)}if($("banner").textContent.startsWith("Sem conexão"))$("banner").innerHTML="";return true}
 async function put(col,id,obj){S[col][id]=obj;render();saveLocal();setFila([...fila(),{col,id,obj}]);enviar()}
 async function del(col,id){delete S[col][id];render();saveLocal();setFila([...fila(),{col,id,del:true}]);enviar()}
+/* várias mudanças de uma vez: ops=[{col,id,obj}] ou [{col,id,del:true}] */
+function aplicar(ops){for(const o of ops){if(o.del)delete S[o.col][o.id];else S[o.col][o.id]=o.obj}saveLocal();setFila([...fila(),...ops]);render();enviar()}
 function showErr(e){$("banner").innerHTML='<div class="note">Não consegui salvar agora ('+esc(e&&e.code||"erro")+').</div>'}
 /* ---------- cálculo do mês ---------- */
 function parcVal(l,i){const n=l.parc||1,base=Math.floor(l.valor/n);return i===0?l.valor-base*(n-1):base}
 function itemsConta(M){const out=[];for(const[id,l]of Object.entries(S.lanc)){if(l.forma!=="conta")continue;const k=l.data.slice(0,7);
   if(l.fixa){if(diffM(k,M)<0||(l.ate&&diffM(M,l.ate)<0))continue}else if(k!==M)continue;
   out.push({id,l,valor:l.valor,key:"l_"+id+"_"+M})}return out}
-function itemsCard(cid,M){const out=[];for(const[id,l]of Object.entries(S.lanc)){if(l.forma!==cid)continue;const i=diffM(l.fatura,M);if(i<0)continue;
+function itemsCard(cid,M){const out=[];for(const[id,l]of Object.entries(S.lanc)){if(l.forma!==cid)continue;const i=diffM(l.fatura,M);if(i<0||(l.desde&&diffM(l.desde,M)<0))continue;
   if(l.fixa){if(l.ate&&diffM(M,l.ate)<0)continue;out.push({id,l,valor:l.valor,lab:"mensal"})}
   else if(i<(l.parc||1))out.push({id,l,valor:parcVal(l,i),lab:(l.parc>1?(i+1)+"/"+l.parc:"")})}
   return out.sort((a,b)=>a.l.data<b.l.data?-1:1)}
@@ -275,14 +285,14 @@ function render(){
   const mx=Math.max(m.tr,m.td,m.tc,1);
   $("bars").innerHTML=[["Entradas",m.tr,"#4fd18b"],["Contas e despesas",m.td,"#ff6b5e"],["Faturas de cartão",m.tc,"#ffb020"]].map(([n,v,c])=>
     `<div class="bar"><div class="t"><span>${n}</span><b>${brl(v)}</b></div><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%;background:${c}"></i></div></div>`).join("");
-  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
-  const V={mes:()=>vMes(m),cartoes:vCartoes,contas:vContas,relat:vRelat,metas:vMetas,futuro:vFuturo,config:vConfig};
-  $("view").innerHTML=(V[view]||V.mes)();
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===(view==="importar"?"cartoes":view)));
+  const V={mes:()=>vMes(m),cartoes:vCartoes,contas:vContas,relat:vRelat,metas:vMetas,futuro:vFuturo,config:vConfig,importar:vImportar};
+  $("fab").hidden=view==="importar";$("view").innerHTML=(V[view]||V.mes)();
 }
 function rowL(x,withChk){const l=x.l,pago=withChk&&S.pagos[x.key];
   return `<div class="row click${pago?" pago":""}" data-edit="${esc(x.id)}">${withChk?`<button class="chk${pago?" on":""}" data-pay="${esc(x.key)}" aria-label="Marcar como pago">${pago?"✓":""}</button>`:"<span></span>"}
   <div><div class="d">${esc(l.desc)}${l.fixa?'<span class="tag">fixa</span>':""}${x.lab&&x.lab!=="mensal"?`<span class="tag">${esc(x.lab)}</span>`:""}</div><div class="m">${esc(l.cat)} · ${esc(fmtD(l.data))}${contaList().length>1&&l.forma==="conta"?" · "+esc(l.tipo==="t"?nomeConta(contaDe(l))+" → "+nomeConta(l.destino):nomeConta(contaDe(l))):""}</div></div>
-  <div class="v ${l.tipo==="r"?"pos":l.tipo==="t"?"":"neg"}">${l.tipo==="r"?"+":l.tipo==="t"?"⇄":"−"} ${brl(x.valor)}</div></div>`}
+  <div class="v ${l.tipo==="r"||x.valor<0?"pos":l.tipo==="t"?"":"neg"}">${l.tipo==="r"||x.valor<0?"+":l.tipo==="t"?"⇄":"−"} ${brl(Math.abs(x.valor))}</div></div>`}
 function rowE(x){if(x.card)return `<div class="row click" data-card="${esc(x.card.id)}"><span></span><div><div class="d"><span class="dot" style="background:${esc(x.card.cor)}"></span>Fatura ${esc(x.card.nome)}</div><div class="m">${S.pagos[x.key]?"paga":"a pagar"} · ${esc(fmtD(x.d))}</div></div><div class="v neg">− ${brl(x.valor)}</div></div>`;
   const l=x.l,st=l.tipo==="d"?(S.pagos[x.key]?"paga":"a pagar"):(x.d<=todayStr()?"":"prevista");
   const info=l.tipo==="t"?(x.sg<0?"Para "+nomeConta(l.destino):"De "+nomeConta(contaDe(l))):l.cat;
@@ -309,16 +319,17 @@ function vMes(m){
     return `<div class="cat"><div class="t"><span>${esc(o.c)}</span><span>${brl(o.v)} de ${brl(o.lim)} · ${o.p>1?`<b class="neg">passou ${brl(o.v-o.lim)}</b>`:o.p>=.8?`<b class="warn">${Math.round(o.p*100)}%</b>`:`resta ${brl(o.lim-o.v)}`}</span></div><div class="tr"><i style="width:${Math.min(100,o.p*100).toFixed(1)}%;background:${c}"></i></div></div>`}).join("")}</div></div>`;
   const cats=gastosCat(m);
   const ce=Object.entries(cats).sort((a,b)=>b[1]-a[1]),cm=ce.length?ce[0][1]:1,tot=m.td+m.tc||1;
-  if(ce.length)h+=`<div class="sec"><h2>Para onde foi o dinheiro</h2><div class="cats">${ce.map(([n,v])=>`<div class="cat"><div class="t"><span>${esc(n)}</span><span>${brl(v)} · ${Math.round(v/tot*100)}%</span></div><div class="tr"><i style="width:${(v/cm*100).toFixed(1)}%"></i></div></div>`).join("")}</div></div>`;
+  if(ce.length)h+=`<div class="sec"><h2>Para onde foi o dinheiro</h2><div class="cats">${ce.map(([n,v])=>`<div class="cat"><div class="t"><span>${esc(n)}</span><span>${brl(v)} · ${Math.round(v/tot*100)}%</span></div><div class="tr"><i style="width:${Math.max(0,v/cm*100).toFixed(1)}%"></i></div></div>`).join("")}</div></div>`;
   return h}
-function vCartoes(){const cs=cardList();if(!cs.length)return'<div class="sec"><div class="empty">Cadastre seus cartões na aba <b>Cartões e backup</b>.</div></div>';
+function vCartoes(){const cs=cardList();if(!cs.length)return impMsg()+'<div class="sec"><div class="empty"><p style="margin-top:0">Nenhum cartão ainda. Envie a fatura e o app cria o cartão e lança as compras.</p><button class="btn pri" data-imp="abrir">Importar fatura</button></div></div>';
   if(!selCard||!S.cartoes[selCard])selCard=cs[0].id;
-  let h='<div class="chips">'+cs.map(c=>`<button data-sel="${esc(c.id)}" class="${c.id===selCard?"on":""}"><span class="dot" style="background:${esc(c.cor)}"></span>${esc(c.nome)}</button>`).join("")+"</div>";
+  let h=impMsg()+'<div class="chips">'+cs.map(c=>`<button data-sel="${esc(c.id)}" class="${c.id===selCard?"on":""}"><span class="dot" style="background:${esc(c.cor)}"></span>${esc(c.nome)}</button>`).join("")+"</div>";
   const it=itemsCard(selCard,cur),tot=it.reduce((s,x)=>s+x.valor,0),key="f_"+selCard+"_"+cur,pago=S.pagos[key];
   h+=`<div class="sec"><h2>Fatura de ${esc(mOnly(cur))} <span class="neg">${brl(tot)}</span></h2>`;
   if(tot)h+=`<div class="row${pago?" pago":""}"><button class="chk${pago?" on":""}" data-pay="${esc(key)}" aria-label="Marcar fatura como paga">${pago?"✓":""}</button><div class="d">${pago?"Fatura paga":"Marcar fatura como paga"}</div><span></span></div>`;
   if(tot&&pago&&contaList().length>1)h+=`<div class="row"><span></span><label class="d" for="pgc">Paga com a conta</label><select id="pgc" class="orcin" data-pagconta="${esc(key)}">${contaList().map(c=>`<option value="${esc(c.id)}"${(pago.conta&&S.contas[pago.conta]?pago.conta:contaPadrao())===c.id?" selected":""}>${esc(c.nome)}</option>`).join("")}</select></div>`;
-  h+=it.map(x=>rowL(x,false)).join("")||'<div class="empty">Nada nesta fatura.</div>';h+="</div>";
+  h+=it.map(x=>rowL(x,false)).join("")||'<div class="empty">Nada nesta fatura.</div>';
+  h+=`<div style="padding:14px 16px;border-top:1px solid var(--line)"><button class="btn pri" data-imp="abrir">Importar fatura</button><div class="mute" style="margin-top:8px">Envie o PDF do banco (ou CSV/OFX): o app lança o que falta e corrige o que está diferente. O arquivo é lido neste aparelho e não é guardado.</div></div></div>`;
   const nx=[1,2,3].map(i=>addM(cur,i));
   h+=`<div class="sec"><h2>Já comprometido nas próximas faturas</h2>${nx.map(k=>{const t=itemsCard(selCard,k).reduce((s,x)=>s+x.valor,0);return`<div class="row"><span></span><div class="d">${esc(mName(k))}</div><div class="v">${brl(t)}</div></div>`}).join("")}</div>`;
   return h}
@@ -352,7 +363,7 @@ function vRelat(){const n=rper,ks=Array.from({length:n},(_,i)=>addM(cur,i-n+1)),
   <div class="scroll"><table><thead><tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>Sobra</th></tr></thead><tbody>${ms.map(x=>`<tr><td>${esc(mName(x.k,true))}</td><td>${brl(x.e)}</td><td>${brl(x.s)}</td><td class="${x.e-x.s<0?"neg":"pos"}"><b>${brl(x.e-x.s)}</b></td></tr>`).join("")}</tbody></table></div></div>`;
   const cat={};for(const x of ms)for(const[c,v]of Object.entries(gastosCat(x.m)))cat[c]=(cat[c]||0)+v;
   const at=gastosCat(ms[n-1].m),ce=Object.entries(cat).sort((a,b)=>b[1]-a[1]),cm=ce.length?ce[0][1]:1;
-  h+=`<div class="sec"><h2>Gastos por categoria no período</h2>${ce.length?`<div class="cats">${ce.map(([c,v])=>`<div class="cat"><div class="t"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/(ts||1)*100)}%</span></div><div class="tr"><i style="width:${(v/cm*100).toFixed(1)}%"></i></div></div>`).join("")}</div>
+  h+=`<div class="sec"><h2>Gastos por categoria no período</h2>${ce.length?`<div class="cats">${ce.map(([c,v])=>`<div class="cat"><div class="t"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/(ts||1)*100)}%</span></div><div class="tr"><i style="width:${Math.max(0,v/cm*100).toFixed(1)}%"></i></div></div>`).join("")}</div>
   <div class="scroll"><table><thead><tr><th>Categoria</th><th>Média por mês</th><th>${esc(mOnly(cur))}</th><th>vs. média</th></tr></thead><tbody>${ce.map(([c,v])=>{const md=v/n,a=at[c]||0,d=md?(a-md)/md:0;
     return `<tr><td>${esc(c)}</td><td>${brl(Math.round(md))}</td><td>${brl(a)}</td><td class="${d>.1?"neg":d<-.1?"pos":""}">${d>.1?"▲ ":d<-.1?"▼ ":""}${Math.round(d*100)}%</td></tr>`}).join("")}</tbody></table></div>`:'<div class="empty">Ainda não há gastos neste período.</div>'}</div>`;
   return h}
@@ -377,6 +388,89 @@ function vConfig(){const cs=cardList();
   <div class="err" id="remsg"></div><div class="mute">Os avisos do aparelho aparecem quando o app é aberto, uma vez por dia, se algo vence em até 2 dias. No iPhone eles só funcionam com o app instalado na Tela de Início. Se mudar contas fixas ou cartões, baixe o arquivo de novo.</div></div></div>
   <div class="sec"><h2>Backup</h2><div style="padding:16px"><p style="margin-top:0">Copie o texto abaixo e guarde num lugar seguro. Para restaurar, cole um backup e clique em Restaurar.</p>
   <textarea id="bk" aria-label="Backup">${esc(JSON.stringify(S))}</textarea><div class="acts" style="margin-top:10px"><button class="btn" id="bkcopy">Copiar</button><button class="btn" id="bkcsv">Baixar planilha (CSV)</button><button class="btn dan" id="bkload">Restaurar</button></div><div class="err" id="bkmsg"></div></div></div>`}
+
+/* ---------- importar fatura ---------- */
+let imp=null,impAviso="",pdfLib=null;
+function lerDesfazer(){try{return JSON.parse(localStorage.getItem("fin-desfazer")||"null")}catch(e){return null}}
+function impMsg(){const d=lerDesfazer();return(impAviso?`<div class="sec"><div class="note" role="status">${esc(impAviso)}</div></div>`:"")+(d?`<div class="sec"><div class="row" style="display:flex;flex-wrap:wrap"><div style="flex:1 1 220px"><div class="d" style="white-space:normal">${esc(d.txt)}</div><div class="m">Algo ficou errado? Dá para voltar como estava.</div></div><div class="inl" style="margin:0"><button class="btn" data-imp="desfazer">Desfazer</button><button class="btn" data-imp="ok">Ok</button></div></div></div>`:"")}
+async function lerPDF(buf,senha){if(!pdfLib){pdfLib=await import("./vendor/pdfjs/pdf.min.mjs");pdfLib.GlobalWorkerOptions.workerSrc=new URL("vendor/pdfjs/pdf.worker.min.mjs",document.baseURI).href}
+  const tarefa=pdfLib.getDocument({data:new Uint8Array(buf.slice(0)),password:senha||undefined,isEvalSupported:false});
+  try{const doc=await tarefa.promise,pgs=[];
+    for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i),vp=p.getViewport({scale:1}),t=await p.getTextContent();
+      pgs.push(t.items.filter(x=>x.str!==undefined).map(x=>{const[a,b]=vp.convertToViewportPoint(x.transform[4],x.transform[5]);return{s:x.str,x:a,y:b,w:x.width,h:x.height||Math.abs(x.transform[3])||8}}))}
+    return pgs}finally{tarefa.destroy()}}
+async function impAbrir(arq,senha){const cards=cardList(),card=selCard&&S.cartoes[selCard]?selCard:(cards[0]||{}).id||"novo";impAviso="";
+  imp={fase:"lendo",nome:arq.name,arq};view="importar";render();
+  try{const buf=await arq.arrayBuffer(),cab=new TextDecoder("latin1").decode(buf.slice(0,1024)),o={nome:arq.name,mesPadrao:cur,vencDia:(S.cartoes[card]||{}).venc};let r;
+    if(cab.includes("%PDF-"))r=Fatura.lerPaginas(await lerPDF(buf,senha),o);
+    else{if(/^PK|^\xD0\xCF/.test(cab)||/^image\//.test(arq.type))throw{code:"formato"};const t=Fatura.decodifica(buf);r=/<OFX|<STMTTRN/i.test(t)?Fatura.lerOFX(t,o):Fatura.lerCSV(t,o)}
+    if(!r.itens.length)throw{code:"vazia"};
+    if(!imp||imp.arq!==arq)return;imp={fase:"conferir",nome:arq.name,r,mes:r.mes,card,novoNome:""};impComparar()}
+  catch(e){if(!imp||imp.arq!==arq)return;console.error(e);
+    if(e&&e.name==="PasswordException"){imp={fase:"senha",nome:arq.name,arq,erro:senha?"Senha incorreta. Tente de novo.":""}}
+    else imp={fase:"erro",nome:arq.name,erro:({imagem:"Este PDF é uma imagem (foto ou digitalização), sem texto para ler. Baixe a fatura original no app ou no site do banco.",formato:"Não reconheci este arquivo. Envie a fatura em PDF, CSV ou OFX, como o banco entrega.",vazia:"Não encontrei compras neste arquivo. Confira se é a fatura completa do cartão."})[e&&e.code]||"Não consegui ler este arquivo."}}
+  render();if(imp&&imp.fase==="senha")$("impsenha").focus()}
+function impComparar(){const p=Fatura.concilia(S,imp.card,imp.mes,imp.r.itens,CATS.d);
+  for(const x of p.pares)x.acao=x.muda.length?(x.duvida?"manter":"corrigir"):"ok";
+  for(const x of p.novos){x.acao="lancar";x.cat=x.novo.cat}for(const x of p.sobra)x.acao=x.recente?"mover":"manter";
+  imp.plano=p}
+/* o que vai ser gravado, de acordo com as escolhas da tela */
+function impOps(card){const ops=[],p=imp.plano,put=(id,obj)=>ops.push({col:"lanc",id,obj}),novo=(o,cat)=>put(uid(),{...o,cat,forma:card,criado:Date.now()});
+  for(const x of p.pares){if(!S.lanc[x.id]){novo(x.novo,x.l.cat);continue}
+    if(x.acao==="outra"){novo(Fatura.criar(x.f,card,imp.mes,x.catNova),x.catNova);continue}
+    if(x.acao==="manter")continue;
+    if(x.fim){put(x.id,x.fim);novo(x.novo,x.novo.cat)}else put(x.id,x.novo)}
+  for(const x of p.novos)if(x.acao==="lancar")novo(x.novo,x.cat);
+  for(const x of p.sobra){if(!S.lanc[x.id])continue;if(x.acao==="mover")put(x.id,Fatura.mover(x.l));if(x.acao==="excluir")ops.push({col:"lanc",id:x.id,del:true})}
+  return ops}
+function impTotal(ops){const antes={};for(const o of ops){antes[o.id]=S.lanc[o.id];if(o.del)delete S.lanc[o.id];else S.lanc[o.id]=o.obj}
+  const t=itemsCard(imp.card,imp.mes).reduce((s,x)=>s+x.valor,0);for(const id in antes)if(antes[id])S.lanc[id]=antes[id];else delete S.lanc[id];return t}
+function impGravar(){let card=imp.card;const ops=[];
+  if(card==="novo"){const nome=imp.novoNome.trim();if(!nome){imp.erro="Dê um nome para o cartão novo.";render();$("impnovo").focus();return}
+    card=uid();ops.push({col:"cartoes",id:card,obj:{nome,venc:imp.r.venc?+imp.r.venc.slice(8):"",cor:COLORS[cardList().length%COLORS.length],ord:Date.now()}})}
+  ops.push(...impOps(card));const p=imp.plano,n=p.novos.filter(x=>x.acao==="lancar").length+p.pares.filter(x=>x.acao==="outra").length,c=p.pares.filter(x=>x.acao==="corrigir").length,m=p.sobra.filter(x=>x.acao!=="manter").length;
+  const volta=ops.slice().reverse().map(o=>S[o.col][o.id]?{col:o.col,id:o.id,obj:S[o.col][o.id]}:{col:o.col,id:o.id,del:true});
+  const txt=`Fatura de ${mOnly(imp.mes)} importada: ${n} ${n===1?"despesa nova":"despesas novas"}, ${c} ${c===1?"corrigida":"corrigidas"}${m?`, ${m} ${m===1?"movida ou excluída":"movidas ou excluídas"}`:""}.`;
+  try{localStorage.setItem("fin-desfazer",JSON.stringify({txt,volta}))}catch(e){}
+  cur=imp.mes;selCard=card;view="cartoes";imp=null;aplicar(ops);scrollTo(0,0)}
+const opt=(v,t,a)=>`<option value="${esc(v)}"${v===a?" selected":""}>${esc(t)}</option>`;
+const parcTag=f=>f.n>1?`<span class="tag">${f.p}/${f.n}</span>`:"";
+const valSinal=v=>`<div class="v ${v<0?"pos":"neg"}">${v<0?"+":"−"} ${brl(Math.abs(v))}</div>`;
+function vImportar(){if(!imp)return vCartoes();const voltar='<button class="btn" data-imp="cancelar">Cancelar</button>',outro='<button class="btn pri" data-imp="abrir">Escolher outro arquivo</button>';
+  if(imp.fase==="lendo")return`<div class="sec"><div class="empty" role="status">Lendo ${esc(imp.nome)}…</div></div>`;
+  if(imp.fase==="erro")return`<div class="sec"><h2>Não deu para importar</h2><div class="empty"><p style="margin-top:0">${esc(imp.erro)}</p><div class="acts">${voltar}${outro}</div></div></div>`;
+  if(imp.fase==="senha")return`<div class="sec"><h2>Esta fatura tem senha</h2><div style="padding:16px"><div class="f"><label for="impsenha">Senha do PDF (muitos bancos usam os primeiros números do CPF)</label><input id="impsenha" type="password" autocomplete="off"></div><div class="err">${esc(imp.erro)}</div><div class="acts">${voltar}<button class="btn pri" data-imp="senha">Abrir</button></div></div></div>`;
+  const r=imp.r,p=imp.plano,corr=p.pares.filter(x=>x.muda.length),certos=p.pares.filter(x=>!x.muda.length),ops=impOps(imp.card),dep=impTotal(ops),ks=[-2,-1,0,1,2].map(i=>addM(r.mes,i));if(!ks.includes(imp.mes))ks.push(imp.mes);
+  let h=`<div class="imp"><div class="sec"><h2>Conferir fatura <span class="mute">${esc(imp.nome)}</span></h2><div style="padding:16px"><div class="g2">
+  <div class="f"><label for="impcard">Cartão</label><select id="impcard" data-impsel="card" style="max-width:none">${cardList().map(c=>opt(c.id,c.nome,imp.card)).join("")}${opt("novo","+ Cartão novo",imp.card)}</select></div>
+  <div class="f"><label for="impmes">Fatura que vence em</label><select id="impmes" data-impsel="mes" style="max-width:none">${ks.map(k=>opt(k,mName(k),imp.mes)).join("")}</select></div></div>
+  ${imp.card==="novo"?`<div class="f"><label for="impnovo">Nome do cartão novo</label><input id="impnovo" value="${esc(imp.novoNome)}" placeholder="Ex.: Revolut, Nubank, Inter" autocomplete="off"></div>`:""}<div class="err">${esc(imp.erro||"")}</div>
+  <div><b>${r.itens.length}</b> ${r.itens.length===1?"lançamento lido":"lançamentos lidos"}, somando <b>${brl(r.soma)}</b>.</div>`;
+  if(r.anterior)h+=`<div class="mute" style="margin-top:6px">O total a pagar é ${brl(r.total)} porque inclui ${brl(r.anterior)} que ficou da fatura anterior. Esse valor não é gasto novo, então não é lançado.</div>`;
+  if(r.total===null)h+='<div class="mute" style="margin-top:6px">O arquivo não informa o total da fatura. Confira se a soma acima bate com a do banco.</div>';
+  else if(r.soma+r.anterior===r.total)h+='<div class="pos" style="margin-top:6px">✓ Bate com o total da fatura.</div>';
+  else h+=`<div class="note" style="margin-top:10px;border-radius:10px">⚠ A fatura diz ${brl(r.total)}, mas a soma do que li é ${brl(r.soma)} (diferença de ${brl(Math.abs(r.total-r.soma))}). Pode faltar ou sobrar alguma linha: confira a lista com o PDF antes de importar.</div>`;
+  h+="</div></div>";
+  if(corr.length)h+=`<div class="sec"><h2>Diferente da fatura <span>${corr.length}</span></h2>${corr.map(x=>{const i=p.pares.indexOf(x);return`<div class="row${x.acao==="manter"?" off":""}"><div><div class="d">${esc(x.l.desc)}${x.duvida?'<span class="tag">confira</span>':""}</div><div class="m">Na fatura: ${esc(x.f.desc)} · ${fmtD(x.f.data)}${x.f.n>1?` · ${x.f.p}/${x.f.n}`:""}</div>${x.muda.map(m=>`<div style="font-size:14px">${esc(m[0])}: <s>${esc(m[1])}</s> → <b>${esc(m[2])}</b></div>`).join("")}</div>${valSinal(x.f.valor)}
+    <div class="ctl"><select data-impacao="pares" data-i="${i}" aria-label="O que fazer com ${esc(x.l.desc)}">${opt("corrigir","Corrigir",x.acao)}${opt("outra","É outra compra: lançar nova",x.acao)}${opt("manter","Deixar como está",x.acao)}</select></div></div>`}).join("")}</div>`;
+  if(p.novos.length)h+=`<div class="sec"><h2>Faltam no app <span>${p.novos.length}</span></h2>${p.novos.map((x,i)=>`<div class="row${x.acao==="lancar"?"":" off"}"><div><div class="d">${esc(x.f.desc)}${parcTag(x.f)}</div><div class="m">${fmtD(x.f.data)}${x.f.n>x.f.p?" · as próximas parcelas entram sozinhas":""}</div></div>${valSinal(x.f.valor)}
+    <div class="ctl"><select data-impcat="${i}" aria-label="Categoria de ${esc(x.f.desc)}">${[...new Set([...CATS.d,x.cat])].map(c=>opt(c,c,x.cat)).join("")}</select><select data-impacao="novos" data-i="${i}" aria-label="O que fazer com ${esc(x.f.desc)}">${opt("lancar","Lançar",x.acao)}${opt("nao","Não lançar",x.acao)}</select></div></div>`).join("")}</div>`;
+  if(p.sobra.length)h+=`<div class="sec"><h2>No app, mas não na fatura <span>${p.sobra.length}</span></h2>${p.sobra.map((x,i)=>`<div class="row${x.acao==="manter"?"":" off"}"><div><div class="d">${esc(x.l.desc)}${x.repetido?'<span class="tag">parece repetido</span>':""}</div><div class="m">${esc(x.l.cat)} · ${fmtD(x.l.data)}${x.l.fixa?" · fixa":""}${x.recente?" · comprado perto do fechamento":""}</div></div>${valSinal(x.v)}
+    <div class="ctl"><select data-impacao="sobra" data-i="${i}" aria-label="O que fazer com ${esc(x.l.desc)}">${opt("manter","Deixar nesta fatura",x.acao)}${x.podeMover?opt("mover","Passar para a próxima fatura",x.acao):""}${opt("excluir",x.l.fixa||x.l.parc>1?"Excluir (todos os meses)":"Excluir",x.acao)}</select></div></div>`).join("")}</div>`;
+  if(certos.length)h+=`<div class="sec"><details><summary>✓ Já estavam certos: ${certos.length}</summary>${certos.map(x=>`<div class="row"><div><div class="d">${esc(x.l.desc)}${parcTag(x.f)}</div><div class="m">${esc(x.f.desc)} · ${fmtD(x.f.data)}</div></div>${valSinal(x.f.valor)}</div>`).join("")}</details></div>`;
+  if(r.ignorados.length)h+=`<div class="sec"><details><summary>Pagamentos e saldos, que não são gastos: ${r.ignorados.length}</summary>${r.ignorados.map(x=>`<div class="row"><div><div class="d">${esc(x.desc)}</div><div class="m">${fmtD(x.data)}</div></div>${valSinal(x.valor)}</div>`).join("")}</details></div>`;
+  h+=`<div class="barra"><div class="sp">Fatura no app depois: <b>${brl(dep)}</b>${dep===r.soma?' <span class="pos">✓ igual à do banco</span>':` <span class="warn">${dep>r.soma?"+":"−"} ${brl(Math.abs(dep-r.soma))} em relação ao arquivo</span>`}</div>${voltar}<button class="btn pri" data-imp="gravar">Confirmar</button></div></div>`;
+  return h}
+$("fatarq").onchange=e=>{const a=e.target.files[0];e.target.value="";if(a)impAbrir(a)};
+function impClique(a){if(a==="abrir"){$("fatarq").click();return}if(a==="gravar"){impGravar();return}if(a==="senha"){impAbrir(imp.arq,$("impsenha").value);return}
+  if(a==="cancelar"){imp=null;view="cartoes"}
+  if(a==="ok"||a==="desfazer"){const d=lerDesfazer();localStorage.removeItem("fin-desfazer");impAviso="";if(a==="desfazer"&&d){impAviso="Importação desfeita. Tudo voltou como estava antes.";aplicar(d.volta);return}}
+  render()}
+function impMuda(t){if(t.dataset.impsel){imp[t.dataset.impsel]=t.value;imp.erro="";impComparar()}
+  else if(t.dataset.impcat!==undefined)imp.plano.novos[t.dataset.impcat].cat=t.value;
+  else if(t.dataset.impacao){const x=imp.plano[t.dataset.impacao][t.dataset.i];x.acao=t.value;if(t.value==="outra")x.catNova=Fatura.categoria(x.f,Object.values(S.lanc),CATS.d)}
+  else return false;const id=t.id,q=id?"#"+id:t.dataset.impcat!==undefined?`[data-impcat="${t.dataset.impcat}"]`:`[data-impacao="${t.dataset.impacao}"][data-i="${t.dataset.i}"]`;
+  const ab=[...document.querySelectorAll(".imp details")].map(d=>d.open);render();document.querySelectorAll(".imp details").forEach((d,i)=>{d.open=ab[i]});const n=document.querySelector(q);if(n)n.focus({preventScroll:true});return true}
 
 /* ---------- formulário ---------- */
 function openForm(id){editing=id||null;delArm=false;const l=id?S.lanc[id]:null;
@@ -418,7 +512,7 @@ function syncForm(keepCat){
   $("fhint").innerHTML=hint}
 function saveForm(){
   const v=parseMoney($("fvalor").value),desc=$("fdesc").value.trim(),data=$("fdata").value,fforma0=ftipo!=="d"?"conta":fforma,fixa=$("ffixa").checked;
-  if(!(v>0))return $("ferr").textContent="Informe um valor maior que zero.";
+  if(!(v>0)&&!(v<0&&ftipo==="d"&&fforma!=="conta"))return $("ferr").textContent="Informe um valor maior que zero.";
   if(!data)return $("ferr").textContent="Informe a data.";
   const nc=contaList().length;
   if(ftipo==="t"){if(nc<2)return $("ferr").textContent="Para transferir, cadastre pelo menos duas contas na aba Contas.";if($("fconta").value===$("fdest").value)return $("ferr").textContent="Escolha contas diferentes.";}
@@ -431,11 +525,13 @@ function saveForm(){
   const ct=ftipo==="t"?"Transferência":$("fcat").value;
   const o={tipo:ftipo,desc:desc||ct,cat:ct,conta:forma==="conta"&&nc?$("fconta").value:"",destino:ftipo==="t"?$("fdest").value:"",valor:v,data,forma,fixa,ate,parc:isCard&&!fixa?+$("fparc").value:1,fatura:isCard?ffat:"",criado:editing&&S.lanc[editing]?S.lanc[editing].criado:Date.now()};
   if(forma==="novo"){const cid=uid(),cor=COLORS[cardList().length%COLORS.length];put("cartoes",cid,{nome:novoNome,venc:"",cor,ord:Date.now()});o.forma=cid;}
+  /* guarda o que veio da importação da fatura */
+  const old=editing&&S.lanc[editing];if(old&&isCard&&old.forma===forma&&old.fatura===o.fatura)for(const k of["conf","banco","desde"])if(old[k])o[k]=old[k];
   put("lanc",editing||uid(),o);closeForm()}
 
 /* ---------- eventos ---------- */
 $("prev").onclick=()=>{cur=addM(cur,-1);render()};$("next").onclick=()=>{cur=addM(cur,1);render()};$("hoje").onclick=()=>{cur=mkToday();render()};
-$("tabs").onclick=e=>{const b=e.target.closest("button");if(b){view=b.dataset.v;render()}};
+$("tabs").onclick=e=>{const b=e.target.closest("button");if(b){view=b.dataset.v;imp=null;impAviso="";render()}};
 $("fab").onclick=()=>openForm();$("fcan").onclick=closeForm;$("fsave").onclick=saveForm;
 $("sheet").onclick=e=>{if(e.target===$("sheet"))closeForm()};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("sheet").classList.contains("open"))closeForm();if(e.key==="Enter"&&$("sheet").classList.contains("open")&&e.target.tagName==="INPUT"&&e.target.type!=="checkbox")saveForm()});
@@ -447,6 +543,7 @@ $("fvalor").addEventListener("input",()=>syncForm($("fcat").value));
 $("fdel").onclick=()=>{if(!delArm){delArm=true;$("fdel").textContent=S.lanc[editing]&&S.lanc[editing].parc>1?"Confirmar: excluir todas as parcelas":"Confirmar exclusão";return}
   const id=editing;closeForm();for(const k of Object.keys(S.pagos))if(k.startsWith("l_"+id+"_"))del("pagos",k);del("lanc",id)};
 $("view").addEventListener("click",e=>{const t=e.target;
+  const im=t.closest("[data-imp]");if(im){impClique(im.dataset.imp);return}
   const p=t.closest("[data-pay]");if(p){e.stopPropagation();const k=p.dataset.pay;if(S.pagos[k])del("pagos",k);else put("pagos",k,{pago:true,em:Date.now(),...(k.startsWith("f_")&&contaPadrao()?{conta:contaPadrao()}:{})});return}
   const ed=t.closest("[data-edit]");if(ed){openForm(ed.dataset.edit);return}
   const cd=t.closest("[data-card]");if(cd){selCard=cd.dataset.card;view="cartoes";render();scrollTo(0,0);return}
@@ -481,7 +578,9 @@ $("view").addEventListener("click",e=>{const t=e.target;
     if(t.dataset.arm!=="1"){t.dataset.arm="1";t.textContent="Confirmar: somar este backup aos dados";return}
     (async()=>{for(const col of Object.keys(S))for(const[id,o]of Object.entries(j[col]||{}))if(o&&typeof o==="object")await put(col,String(id).replace(/[^A-Za-z0-9_\-.:@+~]/g,"_"),o);$("bkmsg").textContent="Backup restaurado."})();return}
 });
-$("view").addEventListener("change",e=>{const t=e.target;
+$("view").addEventListener("input",e=>{if(e.target.id==="impnovo")imp.novoNome=e.target.value});
+$("view").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="impsenha")impClique("senha")});
+$("view").addEventListener("change",e=>{const t=e.target;if(imp&&impMuda(t))return;
   if(t.dataset.pagconta){const k=t.dataset.pagconta;if(S.pagos[k])put("pagos",k,{...S.pagos[k],conta:t.value});return}
   if(t.dataset.orc!==undefined){const c=t.dataset.orc,v=parseMoney(t.value);if(v>0)put("orc",slug(c),{cat:c,limite:v});else if(S.orc[slug(c)])del("orc",slug(c));else render()}});
 const icsEsc=s=>String(s).replace(/[\\;,]/g,m=>"\\"+m).replace(/\n/g,"\\n");
@@ -512,12 +611,13 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
 let ver=-1;
 async function carregar(){if(!(await enviar()))return;
   let d;try{d=await api("GET","dados?desde="+ver)}catch(e){if(e.code!=="login")$("banner").innerHTML='<div class="note">Sem conexão com o servidor: mostrando os dados salvos neste aparelho.</div>';return}
+  if(fila().length)return;/* mudou aqui enquanto baixava: espera o próximo ciclo */
   $("sair").hidden=false;if(!d.mudou){avisar();return}ver=d.versao;
-  for(const k of Object.keys(S))S[k]=d.dados[k]||{};saveLocal();render();avisar()}
+  for(const k of Object.keys(S))S[k]=d.dados[k]||{};saveLocal();if(view!=="importar")render();avisar()}
 $("lentrar").onclick=async()=>{$("lerr").textContent="";try{await api("POST","login",{senha:$("lsenha").value});$("lsenha").value="";$("login").classList.remove("open");ver=-1;carregar()}
   catch(e){$("lerr").textContent=e.code==="login"?"Senha incorreta.":"Não consegui falar com o servidor."}};
 $("lsenha").addEventListener("keydown",e=>{if(e.key==="Enter")$("lentrar").click()});
-$("sair").onclick=async()=>{try{await api("POST","logout")}catch(e){}for(const k in S)S[k]={};saveLocal();setFila([]);render();$("login").classList.add("open")};
+$("sair").onclick=async()=>{try{await api("POST","logout")}catch(e){}for(const k in S)S[k]={};saveLocal();setFila([]);imp=null;view="mes";localStorage.removeItem("fin-desfazer");render();$("login").classList.add("open")};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)carregar()});
 setInterval(()=>{if(!document.hidden)carregar()},20000);
 carregar();
