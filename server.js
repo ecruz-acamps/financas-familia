@@ -31,7 +31,7 @@ function cookie(req){const m=/(?:^|;\s*)fin=([^;]+)/.exec(req.headers.cookie||""
 const tentativas=new Map();
 function json(res,code,obj){res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(obj===undefined?"":JSON.stringify(obj))}
 function corpo(req){return new Promise((ok,no)=>{let n=0,b=[];req.on("data",c=>{n+=c.length;if(n>1e6){no(new Error("grande"));req.destroy()}else b.push(c)});req.on("end",()=>{try{ok(b.length?JSON.parse(Buffer.concat(b)):null)}catch(e){no(e)}})})}
-const TIPOS={".html":"text/html; charset=utf-8",".js":"text/javascript",".webmanifest":"application/manifest+json",".png":"image/png",".json":"application/json"};
+const TIPOS={".html":"text/html; charset=utf-8",".js":"text/javascript",".mjs":"text/javascript",".webmanifest":"application/manifest+json",".png":"image/png",".json":"application/json"};
 http.createServer(async(req,res)=>{try{
   const u=new URL(req.url,"http://x");const p=decodeURIComponent(u.pathname);
   if(p.startsWith("/api/")){

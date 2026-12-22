@@ -1,4 +1,6 @@
 dados/
 node_modules/
+*.pdf
+*.ofx
 *.tmp
 .env

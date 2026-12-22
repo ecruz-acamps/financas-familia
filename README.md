@@ -6,6 +6,7 @@ Roda em qualquer computador que fique ligado: PC, notebook velho, NAS (Synology,
 
 - **Mês:** saldo previsto, vencimentos dos próximos 7 dias e atrasados, alerta de orçamento, contas e faturas com marcação de pago.
 - **Faturas:** fatura de cada cartão por mês, com parcelas e assinaturas.
+- **Importar fatura:** na aba Faturas, envie o PDF do banco (ou CSV/OFX). O app mostra o que falta, o que está diferente e o que sobrou, e só grava quando você confirma. Dá para desfazer. O arquivo é lido no próprio aparelho: não é enviado para nenhum serviço nem guardado. PDF com senha funciona; foto ou PDF digitalizado, não.
 - **Contas:** várias contas (corrente, poupança, carteira), saldo de hoje e previsto, extrato do mês e transferências entre contas.
 - **Relatórios:** gráfico de entradas e saídas de 3, 6 ou 12 meses e gastos por categoria comparados com a média.
 - **Metas:** metas de economia com quanto falta e quanto guardar por mês.
