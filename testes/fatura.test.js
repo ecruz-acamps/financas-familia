@@ -27,6 +27,12 @@ test("PDF em duas colunas, sem ano, ignorando as próximas faturas",()=>{const r
   [120,[40,"02/01"],[80,"FARMACIA"],[250,"30,00"]])],{});
   ok.equal(r.mes,"2027-01");ok.deepEqual(r.itens.map(x=>[x.data,x.desc,x.valor,x.p,x.n]),[["2026-12-28","MERCADO SOL",5000,1,1],["2026-11-15","LOJA LUA",10000,2,5],["2027-01-02","FARMACIA",3000,1,1]]);ok.equal(r.soma,r.total)});
 
+test("PDF com cidade, dólar e quadro de limites ao lado",()=>{const dir=(x,t)=>[x-t.length*4.5,t];const r=F.lerPaginas([pg(
+  [5,[40,"Vencimento 10/12/2026"]],[10,[40,"Data"],[80,"Histórico de Lançamentos"],[230,"Cidade"],[290,"US$"],[380,"R$"],[420,"Total parcelados para próximas faturas"]],
+  [30,[40,"10/11"],[80,"PAGTO. POR DEB EM C/C"],[360,"500,00 -"]],[40,[40,"27/11"],[80,"IOF S/ TRANS"],dir(396,"1,03"),[430,"Compras"],[500,"R$ 20.500,00"]],
+  [50,[40,"07/07"],[80,"HOTEL MAR"],[180,"05/10"],[230,"HOTEL.COM"],dir(396,"57,29")],[60,[40,"11/11"],[80,"TREM"],dir(220,"5,00"),[230,"TREM.COM"],dir(310,"5,00"),[320,"5,8600"],dir(396,"29,30")],
+  [70,[40,"26/11"],[80,"ANUIDADE"],dir(396,"49,00")],[79,[42,"09/12"]],[110,[40,"Total da fatura em real"],dir(396,"136,62")])],{});
+  ok.deepEqual(r.itens.map(x=>[x.data,x.desc,x.valor,x.p,x.n]),[["2026-11-27","IOF S/ TRANS",103,1,1],["2026-07-07","HOTEL MAR",5729,5,10],["2026-11-11","TREM",2930,1,1],["2026-04-26","ANUIDADE",4900,9,12]]);ok.equal(r.soma,r.total);ok.equal(r.ignorados.length,1)});
 test("PDF com DD MMM e final do cartão",()=>{const r=F.lerPaginas([pg([10,[40,"Data de vencimento: 05 JAN 2027"]],[20,[40,"TRANSAÇÕES DE 28 NOV A 28 DEZ"]],[40,[40,"12 DEZ"],[90,"•••• 1234"],[150,"Loja Beta - Parcela 1/3"],[500,"R$ 45,90"]],[60,[40,"13 DEZ"],[150,"Pagamento em 13 DEZ"],[500,"−R$ 500,00"]])],{});
   ok.deepEqual(r.itens,[{data:"2026-12-12",desc:"Loja Beta",valor:4590,p:1,n:3}]);ok.equal(r.ignorados.length,1)});
 test("PDF sem texto avisa que é imagem",()=>ok.throws(()=>F.lerPaginas([[]],{}),{code:"imagem"}));

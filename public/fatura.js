@@ -42,6 +42,8 @@ function partesData(txt){const s=norm(txt);let m;
 function fechaData(p,mesFat,parc){if(!p)return null;if(p.y)return dataOk(p.y,p.m,p.d);
   const alvo=addM(mesFat,-Math.max(1,parc||1));let melhor=null,dist=99;
   for(let i=-7;i<=7;i++){const M=addM(alvo,i);if(+M.slice(5)!==p.m)continue;if(Math.abs(i)<dist){dist=Math.abs(i);melhor=M}}
+  /* longe demais do esperado: o banco escreveu a data da cobrança, não a da compra */
+  if(melhor&&parc>1&&dist>2)for(let i=0;i<12;i++)if(+addM(mesFat,-i).slice(5)===p.m){melhor=addM(mesFat,-i);break}
   if(!melhor)return null;return dataOk(+melhor.slice(0,4),p.m,p.d)}
 
 /* ---------- parcela, pagamento, nome ---------- */
@@ -92,10 +94,17 @@ function linhas(paginas){const out=[];paginas.forEach((its,pg)=>{const ls=[];
   for(const l of ls){l.ts.sort((a,b)=>a.x-b.x);let s="",pos=[],fim=null;
     for(const t of l.ts){if(fim!==null){const g=t.x-fim,h=t.h||8;const sep=g>h*1.2?"\t":g>h*.12?" ":"";for(const c of sep){s+=c;pos.push(fim)}}
       const cw=(t.w||0)/Math.max(1,t.s.length);for(let i=0;i<t.s.length;i++){const c=t.s[i];s+=/\s/.test(c)?" ":c;pos.push(t.x+i*cw)}fim=t.x+(t.w||0)}
-    out.push({pg,y:l.y,s:s.replace(/\u2212/g,"-"),pos})}});return out}
+    out.push({pg,y:l.y,h:l.h,s:s.replace(/\u2212/g,"-"),pos})}});return out}
 const NUM="(?:\\d{1,3}(?:[.,]\\d{3})+|\\d+)[.,]\\d{2}(?![\\d%]|[.,]\\d|\\s?%)";
 const DIN="(?:(?:\\([-–+]\\)|[-–+])\\s?)?(?:(?:R\\$|US\\$|BRL|USD)\\s?)?(?:[-–+]\\s?)?"+NUM+"(?:\\s?(?:-|[DC])(?=\\s|$))?";
-const RE_TX=new RegExp("(^|\\t)\\s*("+DATA+")[\\s·|-]+(?:"+DATA+"[\\t ]+(?=\\S))?((?:(?!\\t\\s*"+D_DM+"\\s+[A-Za-zÀ-ú]{2}).)*?\\S)\\s*(?<![\\d.,$])("+DIN+")","gi");
+const RE_INI=new RegExp("(^|\\t)\\s*("+DATA+")[\\s·|-]+(?:"+DATA+"[\\t ]+(?=\\S))?(?=\\S)","gi"),RE_DIN=new RegExp("(?<![\\d.,])"+DIN,"gi");
+const pareceParcela=t=>{const m=/^(\d{1,2})\/(\d{1,2})$/.exec(t);return!!m&&+m[1]>=1&&+m[1]<=+m[2]&&+m[2]>=2};
+/* Compras de uma linha. "05/10" depois de uma data e antes do valor é a parcela, não outra compra. */
+function comprasDaLinha(l){const ini=[];for(const m of l.s.matchAll(RE_INI)){const a=ini[ini.length-1],de=m.index+m[0].length;
+    if(a&&pareceParcela(m[2])&&!l.s.slice(a.de,m.index).match(RE_DIN))continue;ini.push({data:m[2],em:m.index+m[0].search(/\S/),de})}
+  return ini.map((a,k)=>{const fim=k+1<ini.length?ini[k+1].em:l.s.length,trecho=l.s.slice(a.de,fim);
+    const din=[...trecho.matchAll(RE_DIN)].map(m=>{const u=m[0].search(/\d[^\d]*$/);return{t:m[0],i:m.index,f:m.index+m[0].length,x:l.pos[a.de+m.index+u]}});
+    return{pg:l.pg,y:l.y,x:l.pos[a.em]||0,data:a.data,trecho,pos:l.pos.slice(a.de,fim),din}}).filter(a=>a.din.length&&a.din[0].i>0)}
 /* linhas do resumo que parecem compra mas não são */
 const RE_RESUMO=/^(total|sub ?total|vencimento|venc\b|limite|pagamento minimo|valor (total|minimo|da fatura|do documento)|fatura (de|atual)|melhor dia|fechamento|emissao|data (de|do)|ate |a \d|periodo|juros (de|do|rotativo) .*\ba\.?[ma]\b|cet\b|encargos? (maximo|proxim))/;
 const RE_FUT=/proximas? faturas?|lancamentos? futuros?|compras parceladas\s*-\s*prox|parcelas? a vencer|parcelas futuras/;
@@ -110,17 +119,25 @@ function lerPaginas(paginas,o={}){const ls=linhas(paginas),txt=ls.map(l=>l.s).jo
   for(const m of nt.matchAll(reT)){const t=nt.slice(m.index+m[0].length,m.index+m[0].length+120),v=new RegExp("(?<![\\d.,/])"+NUM,"i").exec(t);if(v){const c=valor(v[0]);if(c>0&&!totais.includes(c))totais.push(c)}}
   /* a coluna em dólar vem antes ou depois da coluna em real? */
   const cab=ls.map(l=>norm(l.s)).find(s=>/\br\$/.test(s)&&/us\$|dolar/.test(s)&&!/\d,\d\d/.test(s));const realPrimeiro=!!cab&&cab.search(/\br\$/)<cab.search(/us\$|dolar/);
-  const ach=[],marcas=[];
-  for(const l of ls){let m;RE_TX.lastIndex=0;const ini=RE_TX;
-    while(m=ini.exec(l.s)){const inicio=m.index+m[1].length;let v=m[4],mult=[v],resto=l.s.slice(ini.lastIndex),mm;const reV=new RegExp("^\\s+("+DIN+")","i");
-      while(mm=reV.exec(resto)){mult.push(mm[1]);resto=resto.slice(mm[0].length);ini.lastIndex+=mm[0].length}
-      if(mult.length>1)v=realPrimeiro?mult[0]:mult[mult.length-1];
-      const cr=mult.find(z=>/^\(?[-–+]|\$\s?[-–+]/.test(z.trim()));
-      ach.push({pg:l.pg,y:l.y,x:l.pos[inicio+(/^\s*/.exec(l.s.slice(inicio))[0].length)]||0,data:m[2],desc:m[3].replace(/\t/g," "),v,mais:!!cr&&/\+/.test(cr)})}
-    for(const seg of segs(l)){const n=norm(seg.s);if(new RegExp("^"+DATA+"\\s","i").test(n))continue;if(RE_FUT.test(n)&&n.length<90)marcas.push({pg:l.pg,y:l.y,x:seg.x,fut:true});else if(RE_VOLTA.test(n)&&n.length<70)marcas.push({pg:l.pg,y:l.y,x:seg.x,fut:false})}}
+  const ach=[],marcas=[];let cidade=null;
+  ls.forEach((l,k)=>{const sg=segs(l),cid=sg.find(z=>/^cidade\b/.test(norm(z.s)));if(cid&&/\bdata\b/.test(norm(l.s)))cidade={pg:l.pg,x:cid.x};
+    for(const a of comprasDaLinha(l)){
+      /* nome: até o primeiro valor, sem a coluna da cidade */
+      let n=a.din[0].i;if(cidade&&cidade.pg===a.pg&&cidade.x>a.x){const c=a.pos.findIndex(x=>x>=cidade.x-4);if(c>2&&c<n)n=c}
+      a.desc=a.trecho.slice(0,n).replace(/\t/g," ");
+      /* parcela escrita sozinha na linha de baixo */
+      for(let q=k+1;q<ls.length&&q<k+4&&ls[q].pg===l.pg&&ls[q].y-l.y<=l.h*2;q++){const z=segs(ls[q]).find(z=>pareceParcela(z.s.trim())&&z.x>=a.x-5&&z.x<a.din[0].x);if(z&&!comprasDaLinha(ls[q]).length&&parcela(a.desc).n<2){a.desc+=" "+z.s.trim();break}}
+      ach.push(a)}
+    for(const seg of sg){const n=norm(seg.s);if(new RegExp("^"+DATA+"\\s","i").test(n)||/^(valor )?total\b/.test(n))continue;if(RE_FUT.test(n)&&n.length<90)marcas.push({pg:l.pg,y:l.y,x:seg.x,fut:true});else if(RE_VOLTA.test(n)&&n.length<70)marcas.push({pg:l.pg,y:l.y,x:seg.x,fut:false})}});
   /* ordem de leitura: página, coluna, altura; ignora o bloco "próximas faturas" */
   const cols={};for(const a of[...ach].sort((a,b)=>a.x-b.x)){const c=cols[a.pg]=cols[a.pg]||[];if(!c.length||a.x-c[c.length-1]>110)c.push(a.x)}
   const col=e=>{const c=cols[e.pg]||[0];let i=0;while(i+1<c.length&&c[i+1]<=e.x+25)i++;return i};
+  for(let i=marcas.length-1;i>=0;i--){const c=cols[marcas[i].pg];if(c&&marcas[i].x-c[col(marcas[i])]>90)marcas.splice(i,1)}
+  /* vários números na linha (dólar, cotação, limites ao lado): vale o que está alinhado na coluna de valores */
+  for(const a of ach){const viz=ach.filter(b=>b.pg===a.pg&&col(b)===col(a)),peso=d=>viz.filter(b=>b.din.some(z=>Math.abs(z.x-d.x)<=3)).length;
+    const seg=a.din.filter((d,i)=>i===0||!a.trecho.slice(a.din[0].f,d.i).replace(RE_DIN,"").trim()),pesos=a.din.map(peso),mx=Math.max(...pesos),melhores=a.din.filter((d,i)=>pesos[i]===mx);
+    const op=melhores.length===1?melhores:(melhores.filter(d=>seg.includes(d)).length?melhores.filter(d=>seg.includes(d)):melhores);
+    a.v=(realPrimeiro?op[0]:op[op.length-1]).t;a.mais=/^\(?\+|\$\s?\+/.test(a.v.trim())}
   const seq=[...ach,...marcas].sort((a,b)=>a.pg-b.pg||col(a)-col(b)||a.y-b.y);let fut=false;const brutos=[];let futuros=0;
   for(const e of seq){if("fut" in e){fut=e.fut;continue}if(fut){futuros++;continue}
     const pd=partesData(e.data);if(!pd||pd.m<1||pd.m>12||pd.d<1||pd.d>31)continue;
@@ -165,14 +182,14 @@ function parecido(a,b){const A=palavras(a),B=palavras(b);if(!A.length||!B.length
   return n/Math.min(A.length,B.length)}
 const simL=(f,l)=>Math.max(parecido(f.desc,l.desc),l.banco?parecido(f.desc,l.banco):0);
 const REGRAS=[["Restaurantes",/ifood|\bifd|rappi|restaur|lanch|pizz|burger|mcdonald|\bmc don|bk brasil|subway|padaria|panif|cafe|cafeteria|starbucks|sorvet|acai|churrasc|sushi|\bbar\b|outback|habib/],
-["Mercado",/supermerc|mercad(?!o ?livre|o ?pago)|carrefour|assai|atacad|pao de acucar|hortifruti|sacolao|acougue|extra hiper|zaffari|angeloni|bistek|giassi|condor|big box|minuto pa|oxxo|quitanda/],
+["Mercado",/supermerc|mercad(?!o ?livre|o ?pago)|carrefour|assai|atacad|pao de acucar|hortifruti|sacolao|acougue|\bcarnes\b|frango|extra hiper|zaffari|angeloni|bistek|giassi|condor|big box|minuto pa|oxxo|quitanda/],
 ["Transporte",/\buber(?! ?eats)|\b99 ?(app|pop|tax|\*|tecn)|99app|cabify|posto|combust|ipiranga|shell|petrobr|estaciona|sem parar|conectcar|veloe|pedagio|metro\b|autopass|oficina|pneu|localiza|movida/],
 ["Saúde",/farma|drog(a|aria)|raia|pague menos|panvel|hospital|clinic|laborat|odonto|dentista|medic|unimed|psico|otica/],
 ["Assinaturas",/netflix|spotify|amazon ?prime|prime video|disney|\bhbo|\bmax\b|globoplay|youtube|google (one|storage)|apple\.?com|icloud|deezer|paramount|crunchyroll|microsoft|openai|chatgpt|claude|anthropic|adobe|canva|dropbox/],
 ["Pets",/\bpet|petz|cobasi|veterin/],["Educação",/escola|colegio|faculdade|univers|curso|udemy|alura|hotmart|livraria|papelaria/],
-["Lazer",/cinema|cinemark|ingresso|sympla|eventim|steam|playstation|xbox|nintendo|hotel|airbnb|booking|decolar|latam|gol linhas|azul linhas|smart ?fit|academia/],
+["Lazer",/cinema|cinemark|ingresso|sympla|eventim|steam|playstation|hoteis|pousada|xbox|nintendo|hotel|airbnb|booking|decolar|latam|gol linhas|azul linhas|smart ?fit|academia/],
 ["Contas da casa",/energia|celesc|enel|cemig|copel|cpfl|light\b|sabesp|casan|saneamento|\bvivo\b|\bclaro\b|\btim\b|\boi\b|internet|telecom/],
-["Moradia",/leroy|telhanorte|material (de )?constr|imobili|condominio|tok ?stok|madeiramadeira/],["Impostos",/\biof\b|\bipva|\biptu|receita federal|\bdarf|detran/],
+["Moradia",/leroy|telhanorte|materia(l|is) (de )?(constr)?|mat de const|imobili|condominio|tok ?stok|madeiramadeira/],["Impostos",/\biof\b|\bipva|\biptu|receita federal|\bdarf|detran/],
 ["Compras",/mercado ?livre|mercadolivre|amazon|\bamzn|shopee|shein|aliexpress|magalu|magazine|americanas|casas bahia|renner|riachuelo|\bcea\b|zara|kabum|havan|centauro|netshoes|decathlon|nike|temu/]];
 function categoria(f,lanc,cats){let melhor=null,nota=.59;for(const l of lanc){if(l.tipo!=="d"||!l.cat)continue;const s=simL(f,l);if(s>nota||(s===nota&&melhor&&l.data>melhor.data)){nota=s;melhor=l}}
   if(melhor)return melhor.cat;const n=norm(f.desc);for(const[c,r]of REGRAS)if(r.test(n)&&cats.includes(c))return c;
